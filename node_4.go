@@ -103,11 +103,17 @@ func (n *node4) shrink() *nodeRef {
 
 // adjustPrefix handles prefix adjustments for a non-leaf child.
 func (n *node4) adjustPrefix(childNode *node) {
-	nodePrefLen := int(n.prefixLen)
+	nodePrefLen := minInt(int(n.prefixLen), maxPrefixLen)
+	edgeLen := 0
 
 	// at this point, the node has only one child
-	// copy the key part of the current node as prefix
-	if nodePrefLen < maxPrefixLen {
+	// copy the key part of the current node as prefix. A child stored in the
+	// zero slot represents the end of the key and contributes no edge byte.
+	if n.children[0] != nil {
+		edgeLen = 1
+	}
+
+	if edgeLen == 1 && nodePrefLen < maxPrefixLen {
 		n.prefix[nodePrefLen] = n.keys[0]
 		nodePrefLen++
 	}
@@ -122,7 +128,7 @@ func (n *node4) adjustPrefix(childNode *node) {
 	// copy the part of the current node prefix that fits into the child node
 	prefixLen := minInt(nodePrefLen, maxPrefixLen)
 	copy(childNode.prefix[:], n.prefix[:prefixLen])
-	childNode.prefixLen += n.prefixLen + 1
+	childNode.prefixLen += n.prefixLen + uint16(edgeLen) //#nosec:G115
 }
 
 // addChild adds a new child to the node.

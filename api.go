@@ -95,6 +95,11 @@ type Tree interface {
 	// If the key does not exist, it returns nil and false.
 	Delete(key Key) (value Value, deleted bool)
 
+	// DeletePrefix removes all keys that start with the specified prefix.
+	// It returns the number of keys that were deleted.
+	// An empty prefix removes all keys from the tree.
+	DeletePrefix(prefix Key) (deleted int)
+
 	// Search retrieves the value associated with the specified key in the tree.
 	// If the key exists, it returns the value and true.
 	// If the key does not exist, it returns nil and false.

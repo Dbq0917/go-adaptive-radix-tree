@@ -60,3 +60,67 @@ func (tr *tree) handleDeletionInChild(curNR, nextNR *nodeRef, key Key, keyOffset
 
 	return leaf.value, treeOpDeleted
 }
+
+// deletePrefixRecursively descends the tree until the requested prefix is
+// exhausted and returns the number of matching leaves. The boolean result
+// indicates that the whole subtree at nrp can be removed by its parent.
+func (tr *tree) deletePrefixRecursively(nrp **nodeRef, prefix Key, keyOffset int) (int, bool) {
+	nr := *nrp
+	if nr == nil {
+		return 0, false
+	}
+
+	if nr.isLeaf() {
+		if !nr.leaf().prefixMatch(prefix) {
+			return 0, false
+		}
+
+		return 1, true
+	}
+
+	n := nr.node()
+	nodePrefixLen := int(n.prefixLen)
+	remaining := len(prefix) - keyOffset
+	matchedLen := minInt(nodePrefixLen, remaining)
+
+	if nr.matchDeep(prefix, keyOffset) < matchedLen {
+		return 0, false
+	}
+
+	// The requested prefix ends inside this node's compressed path. Every key
+	// below the node has that prefix, so the whole subtree can be removed.
+	if remaining <= nodePrefixLen {
+		return countSubtreeLeaves(nr), true
+	}
+
+	nextKeyOffset := keyOffset + nodePrefixLen
+	next := nr.findChildByKey(prefix, nextKeyOffset)
+	if *next == nil {
+		return 0, false
+	}
+
+	deleted, removeChild := tr.deletePrefixRecursively(next, prefix, nextKeyOffset+1)
+	if removeChild {
+		nr.deleteChild(prefix.charAt(nextKeyOffset))
+	}
+
+	return deleted, false
+}
+
+// countSubtreeLeaves returns the number of leaves in the subtree rooted at nr.
+func countSubtreeLeaves(nr *nodeRef) int {
+	if nr == nil {
+		return 0
+	}
+
+	if nr.isLeaf() {
+		return 1
+	}
+
+	count := 0
+	for _, child := range toNode(nr).allChildren() {
+		count += countSubtreeLeaves(child)
+	}
+
+	return count
+}

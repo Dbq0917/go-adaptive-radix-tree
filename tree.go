@@ -81,6 +81,37 @@ func (tr *tree) Delete(key Key) (Value, bool) {
 	return nil, false
 }
 
+// DeletePrefix deletes all keys with the given prefix and returns the number
+// of removed keys. The matching subtree is detached as a whole, so no temporary
+// key or value collections are allocated.
+func (tr *tree) DeletePrefix(prefix Key) int {
+	if tr == nil || tr.root == nil {
+		return 0
+	}
+
+	if len(prefix) == 0 {
+		deleted := countSubtreeLeaves(tr.root)
+		tr.root = nil
+		tr.version++
+		tr.size = 0
+
+		return deleted
+	}
+
+	deleted, removeRoot := tr.deletePrefixRecursively(&tr.root, prefix, 0)
+	if removeRoot {
+		tr.root = nil
+	}
+	if deleted == 0 {
+		return 0
+	}
+
+	tr.version++
+	tr.size -= deleted
+
+	return deleted
+}
+
 // Search searches for the given key in the tree.
 func (tr *tree) Search(key Key) (Value, bool) {
 	keyOffset := 0
