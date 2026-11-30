@@ -166,6 +166,203 @@ func newTraverseFunc(n *nodeRef, reverse bool) traverseFunc {
 	}
 }
 
+// newSeekTraverseFunc creates a traverseFunc that starts at the given child
+// slot (the zero-byte child slot is allowed) and keeps iterating in the
+// requested order. It is used to resume an ordered traversal from the exact
+// position reached while seeking for a key.
+func newSeekTraverseFunc(n *nodeRef, reverse bool, slot int) traverseFunc {
+	if n == nil {
+		return noopTraverseFunc
+	}
+
+	switch n.kind { //nolint:exhaustive
+	case Node4:
+		return newSeekTraverseGenericFunc(node4Max, reverse, slot)
+	case Node16:
+		return newSeekTraverseGenericFunc(node16Max, reverse, slot)
+	case Node48:
+		return newSeekTraverse48Func(n.node48(), reverse, slot)
+	case Node256:
+		return newSeekTraverseGenericFunc(node256Max, reverse, slot)
+	default:
+		return noopTraverseFunc
+	}
+}
+
+// newSeekTraverseGenericFunc creates a primed traverseFunc for nodes with 4,
+// 16, or 256 children. The slot points at the child the seek already parked
+// on, so the returned function resumes from the next child in traversal order
+// and never emits the slot itself.
+func newSeekTraverseGenericFunc(numChildren int, reverse bool, slot int) traverseFunc {
+	if slot < 0 || slot > numChildren {
+		return noopTraverseFunc
+	}
+
+	ctx := &traverseContext{numChildren: numChildren}
+
+	if slot == numChildren { // the zero-byte child slot
+		if reverse {
+			// every regular byte is greater than the zero-byte child,
+			// so there is nothing left to visit backwards
+			ctx.zeroChildDone = true
+			ctx.curChildIdx = -1
+
+			return ctx.descTraversal
+		}
+
+		// the zero-byte child is already parked, continue at regular slot 0
+		ctx.zeroChildDone = true
+		ctx.curChildIdx = 0
+
+		return ctx.ascTraversal
+	}
+
+	if reverse {
+		// resume with the first regular slot below slot; the zero-byte child
+		// is still reachable after every regular slot is visited backwards
+		ctx.zeroChildDone = false
+		ctx.curChildIdx = slot - 1
+
+		return ctx.descTraversal
+	}
+
+	// the zero-byte child is smaller than every regular slot, so it is behind
+	// the parked position and must not be emitted while moving upwards
+	ctx.zeroChildDone = true
+
+	// resume with the first regular slot above slot
+	ctx.curChildIdx = slot + 1
+
+	return ctx.ascTraversal
+}
+
+// newSeekTraverse48Func creates a primed traverseFunc for node48.
+// The slot is a child slot (0..node48Max-1) or the zero-byte child slot
+// (node48Max). For regular slots the corresponding key byte is required to
+// position the key scan cursor.
+func newSeekTraverse48Func(n48 *node48, reverse bool, slot int) traverseFunc {
+	if slot < 0 || slot > node48Max {
+		return noopTraverseFunc
+	}
+
+	ctx := &traverse48Context{n48: n48}
+
+	if slot == node48Max { // the zero-byte child slot
+		// the zero-byte child is already parked, never emit it again
+		ctx.zeroChildDone = true
+		ctx.curKeyIdx = ternary(reverse, -1, 0)
+
+		return ternary(reverse, ctx.descTraversal, ctx.ascTraversal)
+	}
+
+	keyByte, ok := n48.keyByteAt(slot)
+	if !ok {
+		return noopTraverseFunc
+	}
+
+	if reverse {
+		// resume with the first present key byte below the selected one;
+		// the zero-byte child stays reachable at the end of the backwards scan
+		ctx.zeroChildDone = false
+		ctx.curKeyIdx = int(keyByte) - 1
+
+		return ctx.descTraversal
+	}
+
+	// the zero-byte child is behind the parked position while moving upwards
+	ctx.zeroChildDone = true
+
+	// resume with the first present key byte above the selected one
+	ctx.curKeyIdx = int(keyByte) + 1
+
+	return ctx.ascTraversal
+}
+
+// neighborChild returns the slot of the closest child whose key byte is
+// strictly beyond kc in the requested traversal order.
+// In ascending order it returns the smallest child byte greater than kc.
+// In reverse order it returns the greatest child byte smaller than kc.
+// The zero-byte (end-of-key) child never participates: it is handled
+// separately while seeking. It returns indexNotFound when no such child exists.
+func neighborChild(nr *nodeRef, kc keyChar, reverse bool) int {
+	if nr == nil || kc.invalid {
+		return indexNotFound
+	}
+
+	ch := int(kc.ch)
+
+	switch nr.kind { //nolint:exhaustive
+	case Node4:
+		return neighborGenericChild(nr.node4().keys[:nr.node4().childrenLen], ch, reverse)
+	case Node16:
+		return neighborGenericChild(nr.node16().keys[:nr.node16().childrenLen], ch, reverse)
+	case Node48:
+		n48 := nr.node48()
+
+		if reverse {
+			for idx := ch - 1; idx >= 0; idx-- {
+				if n48.hasChild(idx) {
+					return int(n48.keys[idx])
+				}
+			}
+
+			return indexNotFound
+		}
+
+		for idx := ch + 1; idx < node256Max; idx++ {
+			if n48.hasChild(idx) {
+				return int(n48.keys[idx])
+			}
+		}
+
+		return indexNotFound
+	case Node256:
+		n256 := nr.node256()
+
+		if reverse {
+			for idx := ch - 1; idx >= 0; idx-- {
+				if n256.children[idx] != nil {
+					return idx
+				}
+			}
+
+			return indexNotFound
+		}
+
+		for idx := ch + 1; idx < node256Max; idx++ {
+			if n256.children[idx] != nil {
+				return idx
+			}
+		}
+
+		return indexNotFound
+	default:
+		return indexNotFound
+	}
+}
+
+// neighborGenericChild scans sorted node4/node16 key bytes for the closest
+// child strictly beyond ch in the requested traversal order.
+func neighborGenericChild(keys []byte, ch int, reverse bool) int {
+	if reverse {
+		for idx := len(keys) - 1; idx >= 0; idx-- {
+			if int(keys[idx]) < ch {
+				return idx
+			}
+		}
+
+		return indexNotFound
+	}
+
+	for idx, key := range keys {
+		if int(key) > ch {
+			return idx
+		}
+	}
+
+	return indexNotFound
+}
+
 func mergeOptions(options ...int) int {
 	opts := 0
 	for _, opt := range options {

@@ -145,6 +145,22 @@ func (n *node48) hasChild(idx int) bool {
 	return n.present.hasChild(idx)
 }
 
+// keyByteAt returns the key byte mapped to the given child slot.
+// It returns 0 and false when the slot is empty.
+func (n *node48) keyByteAt(slot int) (byte, bool) {
+	if slot < 0 || slot >= node48Max {
+		return 0, false
+	}
+
+	for ch, childSlot := range n.keys {
+		if n.present.hasChild(ch) && int(childSlot) == slot {
+			return byte(ch), true
+		}
+	}
+
+	return 0, false
+}
+
 // addChild adds a new child to the node.
 func (n *node48) addChild(kc keyChar, child *nodeRef) {
 	pos := n.findInsertPos(kc)

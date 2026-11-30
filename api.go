@@ -81,6 +81,15 @@ type Iterator interface {
 	// If the tree has been structurally modified since the iterator was created,
 	// it returns an ErrConcurrentModification error.
 	Next() (Node, error)
+
+	// Seek repositions the iterator at the first node whose key is not less
+	// than the given key and keeps iterating in the iterator's order. When the
+	// iterator was created with TraverseReverse, it positions at the last node
+	// whose key is not greater than the given key and continues backwards.
+	// When no node satisfies the boundary, HasNext returns false.
+	// Seek does not check for concurrent modifications itself; the next Next
+	// call still returns ErrConcurrentModification when the tree changed.
+	Seek(key Key)
 }
 
 // Tree is an Adaptive Radix Tree interface.

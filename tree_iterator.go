@@ -223,3 +223,12 @@ func (bit *bufferedIterator) matchesFilter() bool {
 
 	return false
 }
+
+// Seek repositions the underlying iterator at the given key boundary and
+// buffers the first node matching the iterator's filter.
+func (bit *bufferedIterator) Seek(key Key) {
+	bit.it.Seek(key)
+	bit.nextNode = nil
+	bit.nextErr = nil
+	bit.peek()
+}

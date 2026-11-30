@@ -17,6 +17,7 @@ Features:
 * Ordered iteration
 * Prefix-based iteration
 * Reverse iteration support
+* Key-based iterator positioning (`Seek`) for range scans and paginated iteration
 * Support for keys with null bytes, any byte array could be a key
 
 # Usage
@@ -68,6 +69,17 @@ func main() {
 		fmt.Printf("Key: %s, Value: %s\n", node.Key(), node.Value())
 		return true
 	})
+
+	// Position an iterator at the first key not smaller than a given key.
+	// This keeps paginated scans linear instead of replaying every earlier key.
+	fmt.Println("\nIterator seeking from 'cherry':")
+	iter := tree.Iterator()
+	iter.Seek(art.Key("cherry"))
+
+	for iter.HasNext() {
+		node, _ := iter.Next()
+		fmt.Printf("Key: %s, Value: %s\n", node.Key(), node.Value())
+	}
 }
 
 // Expected Output:
@@ -87,6 +99,10 @@ func main() {
 //
 // Iteration with prefix 'c':
 // Key: cherry, Value: A small red fruit
+//
+// Iterator seeking from 'cherry':
+// Key: cherry, Value: A small red fruit
+// Key: date, Value: A sweet brown fruit
 ```
 
 # Documentation
